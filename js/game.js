@@ -459,6 +459,9 @@ function renderSecs(dt) {
     const who = st.tg === myId() ? player.name : (playersAll[st.tg] && playersAll[st.tg].n) || 'tamu';
     const status = st.m === 'chase' ? `Mengejar ${who}` : st.m === 'return' ? 'Kembali ke pos' : 'Berjaga';
     if (status !== v.status) { v.status = status; s.ent.label.element.querySelector('.st').textContent = status; }
+    const dd = Math.hypot(player.x - c.position.x, player.z - c.position.z);
+    s.ent.label.element.classList.toggle('far', dd > 5 && st.m !== 'chase');
+    s.ent.label.element.classList.toggle('hide', !started || (dd > 10 && st.m !== 'chase'));
     animateCharacter(c, dt, st.s || 0);
   });
 }
@@ -742,8 +745,8 @@ function updateStaff(dt) {
     }
     // Sembunyikan label yang jauh agar layar tidak penuh
     const d = Math.hypot(player.x - s.ch.position.x, player.z - s.ch.position.z);
-    s.label.element.classList.toggle('far', d > 9);
-    s.label.element.classList.toggle('hide', started && d > 18);
+    s.label.element.classList.toggle('far', d > 5);
+    s.label.element.classList.toggle('hide', !started || d > 10);
   });
 }
 
