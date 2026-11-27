@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Kantor Virtual — PT Nalaris Karya Teknologi</title>
+<meta name="description" content="Kunjungi kantor virtual 3D PT Nalaris Karya Teknologi dan temui karyawan AI kami.">
+<meta name="theme-color" content="#111827">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Ccircle cx=%2232%22 cy=%2232%22 r=%2228%22 fill=%22white%22 stroke=%22%23111827%22 stroke-width=%226%22/%3E%3Ctext x=%2232%22 y=%2241%22 font-size=%2224%22 font-family=%22Arial%22 font-weight=%22700%22 text-anchor=%22middle%22 fill=%22%23111827%22%3EAJ%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="scene"></div>
+
+<!-- Layar masuk -->
+<section id="start" class="overlay">
+  <div class="card start-card">
+    <div class="brand"><span class="logo">AJ</span><div><div class="eyebrow">Kantor Virtual</div><h1>PT Nalaris Karya Teknologi</h1></div></div>
+    <p class="lead">Selamat datang. Masuklah sebagai tamu, lapor ke resepsionis, lalu temui karyawan AI kami.</p>
+    <form id="startForm">
+      <label for="guestName">Nama Anda</label>
+      <input id="guestName" maxlength="20" autocomplete="nickname" placeholder="Contoh: Budi" required>
+      <span class="field-label" id="colorLabel">Warna baju</span>
+      <div class="swatches" role="radiogroup" aria-labelledby="colorLabel">
+        <button type="button" class="swatch active" data-color="#2563EB" aria-label="Biru" aria-pressed="true" style="background:#2563EB"></button>
+        <button type="button" class="swatch" data-color="#DC2626" aria-label="Merah" aria-pressed="false" style="background:#DC2626"></button>
+        <button type="button" class="swatch" data-color="#16A34A" aria-label="Hijau" aria-pressed="false" style="background:#16A34A"></button>
+        <button type="button" class="swatch" data-color="#D97706" aria-label="Oranye" aria-pressed="false" style="background:#D97706"></button>
+        <button type="button" class="swatch" data-color="#7C3AED" aria-label="Ungu" aria-pressed="false" style="background:#7C3AED"></button>
+      </div>
+      <button type="submit" class="btn primary wide">Masuk sebagai Tamu</button>
+      <button type="button" class="btn ghost wide" disabled>Mode CEO (segera hadir)</button>
+    </form>
+    <details class="rules">
+      <summary>Tata tertib kantor</summary>
+      <ul>
+        <li>Lapor ke resepsionis sebelum masuk area karyawan.</li>
+        <li>Dilarang masuk Ruang CEO.</li>
+        <li>Dilarang berlari di dalam gedung.</li>
+        <li>Pelanggaran pertama diberi peringatan. Berikutnya, security akan menindak sampai HP Anda habis.</li>
+      </ul>
+    </details>
+    <p class="status" id="netStatus">Memeriksa koneksi…</p>
+  </div>
+</section>
+
+<!-- HUD -->
+<header id="hud" hidden>
+  <div class="hud-card">
+    <div class="hud-name" id="hudName">Tamu</div>
+    <div class="hud-badge" id="hudBadge">Belum lapor resepsionis</div>
+    <div class="hp" aria-label="HP">
+      <span class="hp-label">HP</span>
+      <span class="hp-seg"></span><span class="hp-seg"></span><span class="hp-seg"></span>
+    </div>
+  </div>
+  <div class="hud-right">
+    <span class="pill" id="online">Offline · 1 orang</span>
+    <button class="icon-btn" id="chatBtn" aria-label="Buka chat">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    </button>
+    <button class="icon-btn" id="helpBtn" aria-label="Bantuan">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<!-- Kontrol HP -->
+<div id="joy" hidden><div id="joyKnob"></div></div>
+<button id="runBtn" class="round-btn" hidden>Lari</button>
+<button id="actBtn" class="btn primary act" hidden></button>
+
+<!-- Chat -->
+<section id="chat" hidden>
+  <div id="chatLog" aria-live="polite"></div>
+  <form id="chatForm">
+    <label for="chatInput" class="sr">Pesan</label>
+    <input id="chatInput" maxlength="120" placeholder="Tulis pesan…" autocomplete="off">
+    <button class="btn primary" type="submit">Kirim</button>
+  </form>
+</section>
+
+<!-- Modal umum -->
+<section id="modal" class="overlay" hidden>
+  <div class="card modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <button class="icon-btn close" id="modalClose" aria-label="Tutup">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+  </div>
+</section>
+
+<!-- Pingsan -->
+<section id="ko" class="overlay danger" hidden>
+  <div class="ko-text">
+    <div class="ko-title">Anda pingsan</div>
+    <div class="ko-sub">HP habis. Security membawa Anda keluar gedung…</div>
+  </div>
+</section>
+<div id="hitFlash"></div>
+
+<script type="module" src="js/game.js"></script>
+</body>
+</html>

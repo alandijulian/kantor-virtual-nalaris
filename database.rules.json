@@ -1,0 +1,30 @@
+{
+  "rules": {
+    "rooms": {
+      "$room": {
+        "players": {
+          ".read": true,
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.hasChildren(['n', 'x', 'z']) && newData.child('n').isString() && newData.child('n').val().length <= 20 && newData.child('x').isNumber() && newData.child('z').isNumber()"
+          }
+        },
+        "security": {
+          ".read": true,
+          "$sid": {
+            ".write": "auth != null && root.child('rooms').child($room).child('players').child(auth.uid).exists()",
+            ".validate": "($sid === 'security' || $sid === 'security2') && newData.hasChildren(['x', 'z', 'm']) && newData.child('x').isNumber() && newData.child('z').isNumber()"
+          }
+        },
+        "chat": {
+          ".read": true,
+          ".indexOn": ["t"],
+          "$msg": {
+            ".write": "auth != null && !data.exists()",
+            ".validate": "newData.child('u').val() === auth.uid && newData.child('m').isString() && newData.child('m').val().length <= 120 && newData.child('n').isString() && newData.child('n').val().length <= 20"
+          }
+        }
+      }
+    }
+  }
+}
