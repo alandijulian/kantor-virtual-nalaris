@@ -7,7 +7,7 @@ import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer
 import { DEFAULT_STAFF, ZONES, SPAWN, RECEPTION_POINT, MAX_HP, VIOLATIONS, COMPANY, inZone } from './data.js';
 import { makeCharacter, animateCharacter, startSwing, flashCharacter } from './characters.js';
 import { buildWorld, resolveMove } from './world.js';
-import { apiGet, apiPost, gasReady, firebaseReady, connectRealtime } from './net.js';
+import { apiGet, apiPost, gasReady, firebaseReady, connectRealtime, ceoReady, isCeoUid } from './net.js';
 
 const $ = id => document.getElementById(id);
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -100,6 +100,24 @@ DEFAULT_STAFF.forEach((d, i) => {
 const byId = id => staff.find(s => s.data.id === id);
 const receptionist = byId('resepsionis');
 
+// ---------- CEO: hanya ada di kantor saat CEO sungguhan masuk ----------
+// Karakter CEO bawaan tidak ditampilkan. Kursi CEO kosong sampai CEO login.
+const ceoEnt = byId('ceo');
+ceoEnt.ch.visible = false;
+ceoEnt.label.element.classList.add('hide');
+// Papan status di samping pintu Ruang CEO (berseberangan dengan papan DILARANG MASUK)
+const ceoDesk = makeLabel('CEO di luar kantor', null, 'ceo');
+ceoDesk.position.set(2.5, 1.75, -23.85);
+scene.add(ceoDesk);
+let ceoOnline = false;
+function setCeoOnline(on) {
+  ceoOnline = on;
+  ceoEnt.data.status = on ? 'Sedang di kantor' : 'Sedang di luar kantor';
+  ceoDesk.element.querySelector('.nm').textContent = on ? 'CEO sedang di kantor' : 'CEO di luar kantor';
+}
+const ceoName = () => ceoEnt.data.nama.slice(0, 20);
+const ceoFirst = () => ceoEnt.data.nama.split(' ')[0];
+
 function refreshStaffLabel(ent) {
   ent.label.element.querySelector('.nm').textContent = ent.data.nama;
   const st = ent.label.element.querySelector('.st');
@@ -117,7 +135,7 @@ scene.add(marker);
 const player = {
   name: 'Tamu', color: '#2563EB', x: SPAWN.x, z: SPAWN.z, rot: Math.PI, hp: MAX_HP,
   badge: false, kartu: '', strikes: 0, ko: false, speed: 0, hits: 0,
-  wanted: false, wn: 0, wr: '', j: 0,
+  wanted: false, wn: 0, wr: '', j: 0, ceo: false,
   flags: { office: false, ceo: false }, runTime: 0, lastRunViolation: -99
 };
 let me = null;          // karakter pemain
@@ -127,10 +145,12 @@ let started = false;
 let net = null;         // koneksi Firebase
 
 function createPlayer() {
-  me = makeCharacter({ type: 'guest', shirt: player.color, pants: '#1F2937' });
+  me = player.ceo
+    ? makeCharacter({ type: 'ceo', shirt: '#111111', pants: '#111111', hair: '#1A1A1A', skin: '#E0B48C' })
+    : makeCharacter({ type: 'guest', shirt: player.color, pants: '#1F2937' });
   me.position.set(player.x, 0, player.z);
   me.rotation.y = player.rot;
-  meLabel = makeLabel(player.name, '', 'me');
+  meLabel = makeLabel(player.name, '', player.ceo ? 'me ceo' : 'me');
   meBubble = makeBubble();
   me.add(meLabel); me.add(meBubble);
   meEnt.bubble = meBubble;
@@ -139,15 +159,17 @@ function createPlayer() {
 }
 function updatePlayerLabel() {
   meLabel.element.querySelector('.nm').textContent = player.name;
-  meLabel.element.querySelector('.st').textContent = player.badge ? `Tamu · ${player.kartu}` : 'Belum lapor';
+  meLabel.element.querySelector('.st').textContent = player.ceo ? 'CEO' : player.badge ? `Tamu · ${player.kartu}` : 'Belum lapor';
 }
 
 // ---------- HUD ----------
 function updateHud() {
   $('hudName').textContent = player.name;
   const b = $('hudBadge');
-  b.textContent = player.badge ? `Kartu tamu ${player.kartu}` : 'Belum lapor resepsionis';
-  b.classList.toggle('ok', player.badge);
+  b.textContent = player.ceo ? 'CEO · akses semua ruangan' : player.badge ? `Kartu tamu ${player.kartu}` : 'Belum lapor resepsionis';
+  b.classList.toggle('ok', player.badge && !player.ceo);
+  b.classList.toggle('ceo', player.ceo);
+  document.querySelector('.hp').hidden = player.ceo;
   document.querySelectorAll('.hp-seg').forEach((s, i) => s.classList.toggle('empty', i >= player.hp));
 }
 function toast(text, type = '', ms = 3600) {
@@ -173,7 +195,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 function showStaffInfo(ent) {
   const d = ent.data;
-  const tag = d.type === 'ceo' ? '<span class="tag">Manusia · CEO</span>'
+  const tag = d.type === 'ceo' ? `<span class="tag">Manusia · CEO · ${ceoOnline ? 'di kantor' : 'di luar kantor'}</span>`
     : d.dim ? '<span class="tag off">Karyawan AI · unit ditunda</span>' : '<span class="tag ai">Karyawan AI</span>';
   openModal(d.nama, `${tag}
     <p class="info-row"><b>Jabatan</b>${esc(d.jabatan)} · ${esc(d.unit)}</p>
@@ -254,6 +276,7 @@ function violation(type, severe = false) {
 }
 
 function checkRules(dt, now, moving, running) {
+  if (player.ceo) return; // CEO bebas ke semua ruangan
   const p = { x: player.x, z: player.z };
   const inside = inZone(ZONES.building, p);
   const inCeo = inZone(ZONES.ceo, p);
@@ -277,7 +300,7 @@ function checkRules(dt, now, moving, running) {
 
 // Pukulan diterima dari security (dipicu oleh keputusan tuan rumah)
 function hitPlayer(sec) {
-  if (player.ko) return;
+  if (player.ko || player.ceo) return;
   player.hp = Math.max(0, player.hp - 1);
   player.hits++;
   updateHud();
@@ -332,11 +355,12 @@ function computeHost() {
 
 function allPlayers() {
   const list = [{ uid: myId(), n: player.name, x: player.x, z: player.z, b: player.badge ? 1 : 0,
-    w: player.wanted ? 1 : 0, wn: player.wn, wr: player.wr, ko: player.ko ? 1 : 0 }];
+    w: player.wanted ? 1 : 0, wn: player.wn, wr: player.wr, ko: player.ko ? 1 : 0, ceo: player.ceo }];
   if (net) Object.entries(playersAll).forEach(([uid, p]) => {
     if (uid === net.uid || !p || typeof p.x !== 'number') return;
     if (typeof p.t === 'number' && net.serverNow() - p.t > 15000) return;
-    list.push({ uid, n: p.n || 'Tamu', x: p.x, z: p.z, b: p.b, w: p.w, wn: p.wn || 0, wr: p.wr || '', ko: p.ko });
+    const ceo = isCeoUid(uid);
+    list.push({ uid, n: p.n || 'Tamu', x: p.x, z: p.z, b: p.b, w: ceo ? 0 : p.w, wn: p.wn || 0, wr: p.wr || '', ko: p.ko, ceo });
   });
   return list;
 }
@@ -355,7 +379,7 @@ function hostTick(dt) {
   list.forEach(p => {
     const prev = hostMem.lastWn.get(p.uid);
     hostMem.lastWn.set(p.uid, p.wn || 0);
-    if (prev === undefined || (p.wn || 0) <= prev || p.w) return;
+    if (prev === undefined || (p.wn || 0) <= prev || p.w || p.ceo) return;
     const near = secs.reduce((a, b) => Math.hypot(a.st.x - p.x, a.st.z - p.z) <= Math.hypot(b.st.x - p.x, b.st.z - p.z) ? a : b);
     secSay(near, `Peringatan untuk ${p.n}: ${p.wr}. Sekali lagi akan saya tindak.`, 'danger');
   });
@@ -371,8 +395,12 @@ function hostTick(dt) {
   // 3) Sambutan untuk tamu yang mendekati pintu
   const greeter = secs[0];
   if (!greeter.st.tg && performance.now() - greeter.lastSay > 2500) {
-    const p = list.find(q => !hostMem.greeted.has(q.uid) && !q.b && Math.hypot(q.x - DOOR.x, q.z - DOOR.z) < 7);
-    if (p) { hostMem.greeted.add(p.uid); secSay(greeter, `Selamat datang di ${COMPANY}, ${p.n}! Silakan lapor ke resepsionis dulu ya.`); }
+    const p = list.find(q => !hostMem.greeted.has(q.uid) && (!q.b || q.ceo) && Math.hypot(q.x - DOOR.x, q.z - DOOR.z) < 7);
+    if (p) {
+      hostMem.greeted.add(p.uid);
+      if (p.ceo) secSay(greeter, `Selamat datang, Pak ${p.n.split(' ')[0]}! Kantor aman terkendali.`);
+      else secSay(greeter, `Selamat datang di ${COMPANY}, ${p.n}! Silakan lapor ke resepsionis dulu ya.`);
+    }
   }
 
   // 4) Gerakan tiap security
@@ -532,13 +560,16 @@ renderer.domElement.addEventListener('pointerup', e => {
   if (dragMoved > 8 || !started) return;
   ndc.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  const hit = ray.intersectObjects(pickables, false)[0];
+  const hit = ray.intersectObjects(pickables, false).find(h => h.object.userData.staffId !== 'ceo' || h.object.userData.remoteCeo);
   if (hit) { const ent = byId(hit.object.userData.staffId); if (ent) interactWith(ent); }
 });
 renderer.domElement.addEventListener('pointercancel', e => pointers.delete(e.pointerId));
 renderer.domElement.addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 5, 24); }, { passive: true });
 
 function interactWith(ent) {
+  if (player.ceo && ent === receptionist) { say(receptionist, `Selamat datang kembali, Pak ${ceoFirst()}. Ada ${remotes.size} tamu online saat ini.`); return; }
+  if (player.ceo && isSecurity(ent)) { say(ent, `Siap, Pak ${ceoFirst()}! Kantor aman.`); return; }
+  if (ent === ceoEnt && player.ceo) return;
   if (ent === receptionist) {
     const d = Math.hypot(player.x - RECEPTION_POINT.x, player.z - RECEPTION_POINT.z);
     if (d > 2.6) { showStaffInfo(ent); return; }
@@ -557,15 +588,24 @@ function updateActButton() {
   let best = null, bestD = 2.3;
   const dRec = Math.hypot(player.x - RECEPTION_POINT.x, player.z - RECEPTION_POINT.z);
   if (dRec < 2.4) best = receptionist;
-  else staff.forEach(s => {
-    const d = Math.hypot(player.x - s.ch.position.x, player.z - s.ch.position.z);
-    if (d < bestD) { bestD = d; best = s; }
-  });
+  else {
+    staff.forEach(s => {
+      if (s === ceoEnt) return; // karakter bawaan CEO tidak ada di kantor
+      const d = Math.hypot(player.x - s.ch.position.x, player.z - s.ch.position.z);
+      if (d < bestD) { bestD = d; best = s; }
+    });
+    // CEO sungguhan yang sedang online (dilihat oleh tamu)
+    remotes.forEach(r => {
+      if (!r.ceo) return;
+      const d = Math.hypot(player.x - r.ch.position.x, player.z - r.ch.position.z);
+      if (d < bestD) { bestD = d; best = ceoEnt; }
+    });
+  }
   if (best !== actTarget) {
     actTarget = best;
     const btn = $('actBtn');
     if (!best || player.ko) { btn.hidden = true; return; }
-    btn.textContent = best === receptionist ? (player.badge ? 'Sapa Resepsionis' : 'Lapor ke Resepsionis') : `Lihat ${best.data.nama}`;
+    btn.textContent = best === receptionist ? (player.badge || player.ceo ? 'Sapa Resepsionis' : 'Lapor ke Resepsionis') : `Lihat ${best.data.nama}`;
     btn.hidden = false;
   }
 }
@@ -594,23 +634,40 @@ function onPlayers(all) {
     seen.add(uid);
     let r = remotes.get(uid);
     if (!r) {
-      const ch = makeCharacter({ type: 'guest', shirt: /^#[0-9a-fA-F]{6}$/.test(st.c) ? st.c : '#6B7280', pants: '#1F2937' });
+      const ceo = isCeoUid(uid);
+      const ch = ceo
+        ? makeCharacter({ type: 'ceo', shirt: '#111111', pants: '#111111', hair: '#1A1A1A', skin: '#E0B48C' })
+        : makeCharacter({ type: 'guest', shirt: /^#[0-9a-fA-F]{6}$/.test(st.c) ? st.c : '#6B7280', pants: '#1F2937' });
       ch.position.set(st.x, 0, st.z);
-      const label = makeLabel(st.n || 'Tamu', '', '');
+      const label = makeLabel(st.n || 'Tamu', '', ceo ? 'ceo' : '');
       const bubble = makeBubble();
       ch.add(label); ch.add(bubble);
       scene.add(ch);
-      r = { ch, label, bubble, st, h: st.h || 0 };
+      r = { ch, label, bubble, st, h: st.h || 0, ceo };
+      if (ceo) {
+        // CEO bisa diketuk untuk melihat profilnya
+        ch.traverse(o => { if (o.isMesh) { o.userData.staffId = 'ceo'; o.userData.remoteCeo = true; pickables.push(o); } });
+        if (started) toast(`CEO ${ceoName()} baru saja masuk kantor.`, 'ok');
+      }
       remotes.set(uid, r);
     }
     if ((st.h || 0) > r.h) { say(r, 'BUK!', { cls: 'hit', ms: 700 }); flashCharacter(r.ch, true); setTimeout(() => flashCharacter(r.ch, false), 220); }
     r.h = st.h || 0;
     r.st = st;
     r.label.element.querySelector('.nm').textContent = st.n || 'Tamu';
+    if (r.ceo) { r.label.element.querySelector('.st').textContent = 'CEO'; return; }
     const bar = '<span class="bar">' + [0, 1, 2].map(i => `<i class="${i < st.hp ? '' : 'e'}"></i>`).join('') + '</span>';
     r.label.element.querySelector('.st').innerHTML = esc(st.b ? `Tamu · ${st.k || ''}` : 'Belum lapor') + bar;
   });
-  remotes.forEach((r, uid) => { if (!seen.has(uid)) { scene.remove(r.ch); r.label.element.remove(); r.bubble.element.remove(); remotes.delete(uid); } });
+  remotes.forEach((r, uid) => {
+    if (seen.has(uid)) return;
+    scene.remove(r.ch); r.label.element.remove(); r.bubble.element.remove(); remotes.delete(uid);
+    if (r.ceo) {
+      for (let i = pickables.length - 1; i >= 0; i--) if (pickables[i].userData.remoteCeo) pickables.splice(i, 1);
+      if (started) toast(`CEO ${ceoName()} sudah meninggalkan kantor.`, '');
+    }
+  });
+  setCeoOnline(player.ceo || [...remotes.values()].some(r => r.ceo));
   updateOnline();
 }
 function updateOnline() {
@@ -623,9 +680,9 @@ function onChat(msg) {
   const log = $('chatLog');
   log.querySelector('.empty')?.remove();
   const row = document.createElement('div');
-  row.className = 'msg';
+  row.className = 'msg' + (isCeoUid(msg.u) ? ' ceo' : '');
   row.innerHTML = `<b></b><span></span>`;
-  row.querySelector('b').textContent = (msg.n || 'Tamu') + ':';
+  row.querySelector('b').textContent = (msg.n || 'Tamu') + (isCeoUid(msg.u) ? ' (CEO)' : '') + ':';
   row.querySelector('span').textContent = msg.m;
   log.appendChild(row);
   while (log.children.length > 30) log.firstChild.remove();
@@ -663,9 +720,12 @@ $('netStatus').textContent = [
   gasReady() ? 'Database: terhubung' : 'Database: belum dikonfigurasi'
 ].join(' · ');
 
-$('startForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  player.name = $('guestName').value.trim().slice(0, 20) || 'Tamu';
+const netHandlers = {
+  onPlayers, onChat, onSecurity,
+  onStatus: s => { if (s === 'terputus') toast('Koneksi multiplayer terputus, mencoba lagi…', 'warn'); }
+};
+
+function enterOffice() {
   $('start').hidden = true;
   $('hud').hidden = false;
   if (isTouch) { $('joy').hidden = false; $('runBtn').hidden = false; }
@@ -673,13 +733,64 @@ $('startForm').addEventListener('submit', async e => {
   updateHud();
   started = true;
   camYaw = 0;
+}
+
+// Masuk sebagai tamu
+$('startForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  let name = $('guestName').value.trim().slice(0, 20) || 'Tamu';
+  // Nama CEO tidak bisa dipakai tamu agar tidak membingungkan
+  if (name.toLowerCase() === ceoEnt.data.nama.toLowerCase()) name = (name + ' (Tamu)').slice(0, 20);
+  player.name = name;
+  enterOffice();
   toast('Jalan ke pintu masuk. Security akan mengarahkan Anda.', '', 4500);
-  net = await connectRealtime({
-    onPlayers, onChat, onSecurity,
-    onStatus: s => { if (s === 'terputus') toast('Koneksi multiplayer terputus, mencoba lagi…', 'warn'); }
-  });
+  net = await connectRealtime(netHandlers);
   updateOnline();
   if (net) { player.j = net.serverNow(); toast('Terhubung. Tamu lain bisa melihat Anda.', 'ok'); sendState(true); }
+});
+
+// Masuk sebagai CEO
+const CEO_ERR = {
+  'offline': 'Mode CEO butuh koneksi Firebase. Periksa config.js.',
+  'bukan-ceo': 'Akun ini bukan akun CEO.',
+  'auth/invalid-credential': 'Email atau kata sandi salah.',
+  'auth/wrong-password': 'Email atau kata sandi salah.',
+  'auth/user-not-found': 'Email atau kata sandi salah.',
+  'auth/invalid-email': 'Format email tidak valid.',
+  'auth/too-many-requests': 'Terlalu banyak percobaan. Tunggu beberapa menit.',
+  'auth/operation-not-allowed': 'Login Email/Password belum diaktifkan di Firebase Authentication.',
+  'auth/network-request-failed': 'Koneksi internet bermasalah. Coba lagi.'
+};
+$('ceoBtn').onclick = () => {
+  $('startForm').hidden = true; $('ceoForm').hidden = false; $('ceoErr').hidden = true;
+  if (!ceoReady()) { $('ceoErr').textContent = 'Mode CEO belum disiapkan: isi CEO_UID di config.js (lihat README).'; $('ceoErr').hidden = false; }
+  $('ceoEmail').focus();
+};
+$('ceoBack').onclick = () => { $('ceoForm').hidden = true; $('startForm').hidden = false; };
+$('ceoForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = $('ceoSubmit'), err = $('ceoErr');
+  err.hidden = true;
+  if (!ceoReady()) { err.textContent = 'Mode CEO belum disiapkan: isi CEO_UID di config.js (lihat README).'; err.hidden = false; return; }
+  btn.disabled = true; btn.textContent = 'Memeriksa…';
+  const res = await connectRealtime(netHandlers, { email: $('ceoEmail').value.trim(), password: $('ceoPass').value });
+  btn.disabled = false; btn.textContent = 'Masuk ke Kantor';
+  if (!res || res.error) {
+    err.textContent = CEO_ERR[res && res.error] || 'Login gagal. Coba lagi.';
+    err.hidden = false;
+    return;
+  }
+  $('ceoPass').value = '';
+  net = res;
+  player.ceo = true;
+  player.name = ceoName();
+  player.color = '#111111';
+  enterOffice();
+  setCeoOnline(true);
+  updateOnline();
+  player.j = net.serverNow();
+  sendState(true);
+  toast(`Selamat datang, Pak ${ceoFirst()}. Anda bisa masuk ke semua ruangan.`, 'ok', 5000);
 });
 
 // Data karyawan dari Google Sheets (menimpa data bawaan bila tersedia)
@@ -729,8 +840,10 @@ function updatePlayer(dt, now) {
 }
 
 function updateStaff(dt) {
+  const dDoor = Math.hypot(player.x - 2.5, player.z + 23.85);
+  ceoDesk.element.classList.toggle('hide', !started || dDoor > 12 || player.z < -24);
   staff.forEach(s => {
-    if (isSecurity(s)) return;
+    if (isSecurity(s) || s === ceoEnt) return;
     s.t += dt;
     const u = s.ch.userData;
     if (s.data.desk && !s.data.dim) {
@@ -759,6 +872,7 @@ function updateRemotes(dt) {
     let diff = (st.r || 0) - c.rotation.y; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
     c.rotation.y += diff * k;
     c.visible = !st.ko;
+    r.label.element.classList.toggle('hide', !!st.ko);
     animateCharacter(c, dt, st.s || 0);
   });
 }
@@ -784,7 +898,7 @@ function loop() {
     if (isHost) hostTick(dt);
     updateActButton();
     sendState();
-    marker.visible = !player.badge && !player.ko && player.z < 8;
+    marker.visible = !player.badge && !player.ceo && !player.ko && player.z < 8;
     if (marker.visible) marker.position.y = 2.6 + Math.sin(now * 3) * 0.12;
     // Papan nama depan disembunyikan saat di dalam gedung agar tidak menghalangi kamera
     const inside = player.z < -0.5;
@@ -806,6 +920,6 @@ addEventListener('resize', () => {
   labelRenderer.setSize(innerWidth, innerHeight);
 });
 
-window.__kantor = { player, staff, secs, scene, get isHost() { return isHost; },
+window.__kantor = { player, staff, secs, scene, remotes, get isHost() { return isHost; }, get ceoOnline() { return ceoOnline; },
   debug: { onPlayers, onSecurity, setNet: n => { net = n; } } }; // untuk debugging di konsol
 loop();

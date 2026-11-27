@@ -39,7 +39,19 @@
         <button type="button" class="swatch" data-color="#7C3AED" aria-label="Ungu" aria-pressed="false" style="background:#7C3AED"></button>
       </div>
       <button type="submit" class="btn primary wide">Masuk sebagai Tamu</button>
-      <button type="button" class="btn ghost wide" disabled>Mode CEO (segera hadir)</button>
+      <button type="button" class="btn ghost wide" id="ceoBtn">Masuk sebagai CEO</button>
+    </form>
+    <!-- Login CEO (akun Email/Password di Firebase Authentication) -->
+    <form id="ceoForm" hidden>
+      <p class="lead">Khusus CEO. Saat Anda masuk, karakter Anda muncul di kantor dan bisa masuk ke semua ruangan.</p>
+      <label for="ceoEmail">Email CEO</label>
+      <input id="ceoEmail" type="email" autocomplete="username" required>
+      <label for="ceoPass">Kata sandi</label>
+      <input id="ceoPass" type="password" autocomplete="current-password" required>
+      <p class="form-err" id="ceoErr" role="alert" hidden></p>
+      <div style="height:16px"></div>
+      <button type="submit" class="btn primary wide" id="ceoSubmit">Masuk ke Kantor</button>
+      <button type="button" class="btn ghost wide" id="ceoBack">Kembali</button>
     </form>
     <details class="rules">
       <summary>Tata tertib kantor</summary>

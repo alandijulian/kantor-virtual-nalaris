@@ -19,5 +19,6 @@ export const CONFIG = {
   },
 
   // Nama ruang multiplayer (ganti jika ingin membuat kantor terpisah untuk uji coba)
+  CEO_UID: 'KRHmb0SXmQSyQYkNp79eu1cun9U2',
   ROOM: 'kantor-utama'
 };

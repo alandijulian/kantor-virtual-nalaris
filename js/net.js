@@ -39,13 +39,22 @@ export async function apiPost(action, data) {
 // ---------- Firebase Realtime Database ----------
 export const firebaseReady = () => !!(CONFIG.FIREBASE && CONFIG.FIREBASE.apiKey && CONFIG.FIREBASE.databaseURL);
 
+// Mode CEO aktif jika Firebase siap dan UID akun CEO sudah diisi di config.js
+export const ceoReady = () => firebaseReady() && !!CONFIG.CEO_UID;
+// UID dijamin asli oleh aturan Firebase (hanya pemilik UID yang bisa menulis data pemainnya)
+export const isCeoUid = uid => !!CONFIG.CEO_UID && uid === CONFIG.CEO_UID;
+
+let fbApp = null;
+
 /**
  * Menghubungkan ke ruang multiplayer.
- * handlers: { onPlayers(obj), onChat(msg), onStatus(text) }
- * Mengembalikan { uid, send(state), chat(text) } atau null jika offline.
+ * handlers: { onPlayers(obj), onChat(msg), onSecurity(obj), onStatus(text) }
+ * ceo: { email, password } untuk masuk sebagai CEO (kosongkan untuk tamu).
+ * Mengembalikan { uid, send(state), chat(text) }, null jika offline,
+ * atau { error } jika login CEO gagal.
  */
-export async function connectRealtime(handlers) {
-  if (!firebaseReady()) return null;
+export async function connectRealtime(handlers, ceo = null) {
+  if (!firebaseReady()) return ceo ? { error: 'offline' } : null;
   try {
     const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
     const [{ initializeApp }, authMod, db] = await Promise.all([
@@ -53,11 +62,23 @@ export async function connectRealtime(handlers) {
       import(`${base}/firebase-auth.js`),
       import(`${base}/firebase-database.js`)
     ]);
-    const app = initializeApp(CONFIG.FIREBASE);
-    const auth = authMod.getAuth(app);
-    const cred = await authMod.signInAnonymously(auth);
+    fbApp = fbApp || initializeApp(CONFIG.FIREBASE);
+    const auth = authMod.getAuth(fbApp);
+    let cred;
+    if (ceo) {
+      // Sesi CEO hanya bertahan selama tab terbuka (aman di perangkat bersama)
+      await authMod.setPersistence(auth, authMod.browserSessionPersistence);
+      try {
+        cred = await authMod.signInWithEmailAndPassword(auth, ceo.email, ceo.password);
+      } catch (err) {
+        return { error: err.code || 'gagal' };
+      }
+      if (!isCeoUid(cred.user.uid)) { await authMod.signOut(auth); return { error: 'bukan-ceo' }; }
+    } else {
+      cred = await authMod.signInAnonymously(auth);
+    }
     const uid = cred.user.uid;
-    const database = db.getDatabase(app);
+    const database = db.getDatabase(fbApp);
     const room = `rooms/${CONFIG.ROOM}`;
 
     const meRef = db.ref(database, `${room}/players/${uid}`);
@@ -88,6 +109,7 @@ export async function connectRealtime(handlers) {
     };
   } catch (err) {
     console.warn('Firebase gagal, lanjut mode offline:', err);
+    if (ceo) return { error: 'gagal' };
     handlers.onStatus && handlers.onStatus('offline');
     return null;
   }

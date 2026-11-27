@@ -125,3 +125,10 @@ input:focus, select:focus, .btn:focus-visible, .icon-btn:focus-visible, .swatch:
   #toast { top: 24px; }
   #chat { top: 76px; }
 }
+
+/* Mode CEO */
+.form-err { margin: 12px 0 0; font-size: 13px; font-weight: 600; color: var(--danger); }
+.hud-badge.ceo { color: #111827; }
+.label.ceo .nm { background: #111111; box-shadow: 0 0 0 1.5px #FBBF24; }
+.label.ceo .st { font-weight: 600; }
+#chatLog .msg.ceo b { color: #B45309; }
